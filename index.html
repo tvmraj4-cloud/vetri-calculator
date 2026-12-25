@@ -1,0 +1,388 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Vetri Calculator</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f3f6fa;--card:#fff;--ink:#17243a;--key:#eaf0f7;--blue:#175ac6}
+body.dark{--bg:#111827;--card:#1e293b;--ink:#fff;--key:#334155;--blue:#2563eb}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,Arial,sans-serif;padding:calc(env(safe-area-inset-top) + 14px) 12px calc(env(safe-area-inset-bottom) + 18px)}
+main{max-width:540px;margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:23px;margin:0}
+button,input,select{font:inherit}
+button{border:0;border-radius:12px;padding:13px;background:var(--key);color:var(--ink);cursor:pointer;touch-action:manipulation}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:14px}
+nav button{font-size:12px;padding:12px 3px}
+nav button.active,.blue{background:var(--blue);color:white}
+.panel{background:var(--card);border-radius:20px;padding:15px}
+.hidden{display:none!important}
+#display{width:100%;background:var(--key);border:0;border-radius:14px;padding:18px;color:var(--ink);font-size:26px;text-align:right}
+#status{min-height:25px;text-align:right;font-size:13px;padding:6px}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.keys button{min-height:53px;font-size:21px}
+.science button{font-size:15px;min-height:42px}
+.science{margin-bottom:10px}
+.orange{background:#ef9428;color:#fff}
+label{display:block;margin:13px 0 6px;font-size:14px}
+input,select{width:100%;padding:13px;border:1px solid #aab5c3;border-radius:10px;background:var(--card);color:var(--ink)}
+.result{margin-top:16px;padding:15px;background:var(--key);border-radius:12px;overflow-wrap:anywhere;font-size:19px}
+.full{width:100%;margin-top:14px}
+.historyItem{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #aab5c3;padding:10px 0;overflow-wrap:anywhere}
+footer{text-align:center;font-size:12px;opacity:.65;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Vetri Calculator</h1>
+<button onclick="toggleTheme()">◐</button>
+</header>
+<nav>
+<button class="active" onclick="tab('basic',this)">Basic</button>
+<button onclick="tab('scientific',this)">Scientific</button>
+<button onclick="tab('engineering',this)">Engineering</button>
+<button onclick="tab('converter',this)">Converter</button>
+</nav>
+
+<section id="calculator" class="panel">
+<input id="display" readonly value="0" aria-label="Calculator display">
+<div id="status"></div>
+<div id="science" class="keys science hidden"></div>
+<div id="basicKeys" class="keys"></div>
+<button class="full" onclick="copyResult()">Copy Result</button>
+<button class="full" onclick="showHistory()">Calculation History</button>
+</section>
+
+<section id="engineering" class="panel hidden">
+<h2>Engineering</h2>
+<select id="engMode" onchange="engFields()">
+<option value="ma">4–20 mA Scaling</option>
+<option value="reverse">Reverse 4–20 mA</option>
+<option value="volts">0–10 V Scaling</option>
+<option value="raw">PLC Raw Scaling</option>
+<option value="voltage">Ohm's Law – Voltage</option>
+<option value="current">Ohm's Law – Current</option>
+<option value="resistance">Ohm's Law – Resistance</option>
+<option value="dc">DC Power</option>
+<option value="single">Single Phase Power</option>
+<option value="three">Three Phase Power</option>
+</select>
+<div id="engFields"></div>
+<button class="blue full" onclick="engineering()">Calculate</button>
+<div id="engResult" class="result">Result</div>
+</section>
+
+<section id="converter" class="panel hidden">
+<h2>Unit Converter</h2>
+<label>Category</label>
+<select id="category" onchange="unitFields()"></select>
+<label>Value</label>
+<input id="unitValue" type="number" inputmode="decimal" value="1">
+<label>From</label>
+<select id="from"></select>
+<label>To</label>
+<select id="to"></select>
+<button class="blue full" onclick="convert()">Convert</button>
+<div id="unitResult" class="result">Result</div>
+</section>
+
+<section id="history" class="panel hidden">
+<h2>History</h2>
+<div id="historyList"></div>
+<button class="full" onclick="clearHistory()">Clear All</button>
+<button class="blue full" onclick="tab('basic',document.querySelector('nav button'))">Back</button>
+</section>
+<footer>Vetri Calculator · V1.0</footer>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+let expression='',degree=true,finished=false;
+let history=[];
+try{history=JSON.parse(localStorage.getItem('vetriHistory')||'[]')}catch{}
+const fmt=n=>{
+if(!Number.isFinite(n))throw Error('Invalid calculation');
+return String(Number(n.toPrecision(12)));
+};
+function toggleTheme(){
+document.body.classList.toggle('dark');
+localStorage.setItem('vetriDark',document.body.classList.contains('dark')?'1':'0');
+}
+if(localStorage.getItem('vetriDark')==='1')document.body.classList.add('dark');
+
+function tab(name,btn){
+['calculator','engineering','converter','history'].forEach(x=>$(x).classList.add('hidden'));
+document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
+if(btn)btn.classList.add('active');
+if(name==='basic'||name==='scientific'){
+$('calculator').classList.remove('hidden');
+$('science').classList.toggle('hidden',name==='basic');
+}else $(name).classList.remove('hidden');
+}
+function render(){
+$('display').value=expression||'0';
+}
+function key(k){
+$('status').textContent='';
+if(k==='AC'){expression='';finished=false}
+else if(k==='DEL'){expression=expression.slice(0,-1);finished=false}
+else if(k==='='){
+try{
+const old=expression||'0';
+expression=fmt(evaluate(old));
+saveHistory(old,expression);
+finished=true;
+}catch(e){$('status').textContent=e.message}
+}
+else if(k==='DEG/RAD'){
+degree=!degree;
+$('status').textContent=degree?'Degree mode':'Radian mode';
+}
+else if(k==='±'){
+expression='-('+ (expression||'0') +')';
+finished=false;
+}
+else{
+if(finished&&/^[0-9.]$/.test(k))expression='';
+finished=false;
+expression+=k;
+}
+render();
+}
+function makeKeys(id,items){
+items.forEach(([label,value])=>{
+const b=document.createElement('button');
+b.textContent=label;
+if(['+','-','*','/','='].includes(value))b.className='orange';
+if(value==='AC')b.className='blue';
+b.onclick=()=>key(value);
+$(id).appendChild(b);
+});
+}
+makeKeys('basicKeys',[
+['AC','AC'],['⌫','DEL'],['%','%'],['÷','/'],
+['7','7'],['8','8'],['9','9'],['×','*'],
+['4','4'],['5','5'],['6','6'],['−','-'],
+['1','1'],['2','2'],['3','3'],['+','+'],
+['±','±'],['0','0'],['.','.'],['=','='],
+['(','('],[')',')'],['xʸ','^'],['π','pi']
+]);
+makeKeys('science',[
+['DEG/RAD','DEG/RAD'],['sin','sin('],['cos','cos('],['tan','tan('],
+['asin','asin('],['acos','acos('],['atan','atan('],['√','sqrt('],
+['log','log('],['ln','ln('],['∛','cbrt('],['x²','^2'],
+['e','e'],['x!','!'],['1/x','^(-1)'],['EXP','E']
+]);
+
+function evaluate(s){
+let tokens=s.match(/(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[a-z]+|[+\-*/^()%!]/g)||[];
+if(tokens.join('')!==s||!tokens.length)throw Error('Invalid expression');
+let i=0;
+const angle=x=>degree?x*Math.PI/180:x;
+const inverse=x=>degree?x*180/Math.PI:x;
+const functions={
+sin:x=>Math.sin(angle(x)),
+cos:x=>Math.cos(angle(x)),
+tan:x=>Math.abs(Math.cos(angle(x)))<1e-12?NaN:Math.tan(angle(x)),
+asin:x=>inverse(Math.asin(x)),
+acos:x=>inverse(Math.acos(x)),
+atan:x=>inverse(Math.atan(x)),
+sqrt:Math.sqrt,cbrt:Math.cbrt,
+log:Math.log10,ln:Math.log
+};
+function take(t){if(tokens[i]===t){i++;return true}return false}
+function primary(){
+let x,t=tokens[i++];
+if(t==='('){
+x=add();
+if(!take(')'))throw Error('Missing bracket');
+}else if(t==='pi')x=Math.PI;
+else if(t==='e')x=Math.E;
+else if(Object.hasOwn(functions,t)){
+if(!take('('))throw Error('Missing bracket');
+x=functions[t](add());
+if(!take(')'))throw Error('Missing bracket');
+}else if(t&&/^[\d.]/.test(t))x=Number(t);
+else throw Error('Invalid expression');
+while(tokens[i]==='!'||tokens[i]==='%'){
+if(take('%'))x/=100;
+else{
+i++;
+if(x<0||x>170||!Number.isInteger(x))throw Error('Invalid factorial');
+let f=1;for(let j=2;j<=x;j++)f*=j;x=f;
+}
+}
+return x;
+}
+function power(){let x=primary();if(take('^'))x=Math.pow(x,unary());return x}
+function unary(){if(take('-'))return -unary();if(take('+'))return unary();return power()}
+function mul(){
+let x=unary();
+while(i<tokens.length){
+if(take('*'))x*=unary();
+else if(take('/'))x/=unary();
+else break;
+}return x;
+}
+function add(){
+let x=mul();
+while(i<tokens.length){
+if(take('+'))x+=mul();
+else if(take('-'))x-=mul();
+else break;
+}return x;
+}
+let answer=add();
+if(i!==tokens.length)throw Error('Check expression');
+return answer;
+}
+
+function saveHistory(q,a){
+history.unshift({q,a});
+history=history.slice(0,100);
+localStorage.setItem('vetriHistory',JSON.stringify(history));
+}
+function showHistory(){
+tab('history');
+$('historyList').replaceChildren();
+history.forEach((h,i)=>{
+const row=document.createElement('div');
+row.className='historyItem';
+const text=document.createElement('span');
+text.textContent=h.q+' = '+h.a;
+const b=document.createElement('button');
+b.textContent='Delete';
+b.onclick=()=>{
+history.splice(i,1);
+localStorage.setItem('vetriHistory',JSON.stringify(history));
+showHistory();
+};
+row.append(text,b);
+$('historyList').append(row);
+});
+if(!history.length)$('historyList').textContent='No history';
+}
+function clearHistory(){
+if(confirm('Delete all history?')){
+history=[];
+localStorage.removeItem('vetriHistory');
+showHistory();
+}
+}
+async function copyResult(){
+try{
+await navigator.clipboard.writeText(expression||'0');
+$('status').textContent='Copied';
+}catch{$('status').textContent='Copy unavailable'}
+}
+
+const fields={
+ma:['Current (mA)','Minimum range','Maximum range'],
+reverse:['Process value','Minimum range','Maximum range'],
+volts:['Signal (V)','Minimum range','Maximum range'],
+raw:['Raw value','Raw minimum','Raw maximum','Engineering minimum','Engineering maximum'],
+voltage:['Current (A)','Resistance (Ω)'],
+current:['Voltage (V)','Resistance (Ω)'],
+resistance:['Voltage (V)','Current (A)'],
+dc:['Voltage (V)','Current (A)'],
+single:['RMS voltage (V)','RMS current (A)','Power factor (0–1)'],
+three:['Line voltage (V)','Line current (A)','Power factor (0–1)']
+};
+function engFields(){
+$('engFields').replaceChildren();
+fields[$('engMode').value].forEach((name,i)=>{
+const l=document.createElement('label');
+l.textContent=name;l.htmlFor='eng'+i;
+const input=document.createElement('input');
+input.type='number';input.step='any';
+input.id='eng'+i;
+input.inputMode='decimal';
+$('engFields').append(l,input);
+});
+$('engResult').textContent='Result';
+}
+function engineering(){
+try{
+let mode=$('engMode').value;
+let v=fields[mode].map((_,i)=>{
+let s=$('eng'+i).value;
+if(s.trim()==='')throw Error('Enter all values');
+return Number(s);
+});
+let [a,b,c,d,e]=v,r,u;
+switch(mode){
+case 'ma':r=b+(a-4)*(c-b)/16;u='EU';break;
+case 'reverse':
+if(c===b)throw Error('Invalid range');
+r=4+16*(a-b)/(c-b);u='mA';break;
+case 'volts':r=b+a*(c-b)/10;u='EU';break;
+case 'raw':
+if(c===b)throw Error('Invalid raw range');
+r=d+(a-b)*(e-d)/(c-b);u='EU';break;
+case 'voltage':r=a*b;u='V';break;
+case 'current':r=a/b;u='A';break;
+case 'resistance':r=a/b;u='Ω';break;
+case 'dc':r=a*b;u='W';break;
+case 'single':
+case 'three':
+if(c<0||c>1||a<0||b<0)throw Error('Invalid AC input');
+r=(mode==='three'?Math.sqrt(3):1)*a*b*c;u='W';break;
+}
+let answer=fmt(r)+' '+u;
+$('engResult').textContent=answer;
+if(mode==='ma'&&(a<4||a>20))$('engResult').textContent+=' (Out of range)';
+saveHistory(mode+' '+v.join(', '),answer);
+}catch(e){$('engResult').textContent=e.message}
+}
+
+const units={
+Temperature:{'°C':1,'°F':1,'K':1},
+Pressure:{Pa:1,kPa:1000,MPa:1000000,bar:100000,psi:6894.757293},
+Length:{mm:.001,cm:.01,m:1,km:1000,in:.0254,ft:.3048},
+Weight:{g:.001,kg:1,lb:.45359237},
+Flow:{'L/min':1,'L/s':60,'m³/h':1000/60,'m³/s':60000},
+Voltage:{mV:.001,V:1,kV:1000},
+Current:{mA:.001,A:1,kA:1000},
+Power:{W:1,kW:1000,MW:1000000}
+};
+Object.keys(units).forEach(k=>$('category').add(new Option(k,k)));
+function unitFields(){
+const names=Object.keys(units[$('category').value]);
+['from','to'].forEach(id=>{
+$(id).replaceChildren();
+names.forEach(k=>$(id).add(new Option(k,k)));
+});
+$('to').selectedIndex=1;
+}
+function convert(){
+try{
+let cat=$('category').value;
+let f=$('from').value,t=$('to').value;
+if($('unitValue').value==='')throw Error('Enter a value');
+let x=Number($('unitValue').value),r;
+if(cat==='Temperature'){
+let c=f==='°F'?(x-32)*5/9:f==='K'?x-273.15:x;
+if(c< -273.15)throw Error('Below absolute zero');
+r=t==='°F'?c*9/5+32:t==='K'?c+273.15:c;
+}else r=x*units[cat][f]/units[cat][t];
+let answer=fmt(r)+' '+t;
+$('unitResult').textContent=answer;
+saveHistory(x+' '+f,answer);
+}catch(e){$('unitResult').textContent=e.message}
+}
+engFields();
+unitFields();
+if('serviceWorker' in navigator){
+navigator.serviceWorker.register('./sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
